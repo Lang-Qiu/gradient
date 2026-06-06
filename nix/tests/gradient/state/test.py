@@ -93,6 +93,19 @@ with subtest("org member can view subscribed caches they do not own"):
     gradient("organization select corp")
     assert "main" in gradient("cache show main"), "`gradient cache show main` should succeed"
 
+with subtest("org member reads cache stats and mints a read-only key (#334)"):
+    # bob holds no cache role, only org membership, so they are treated as a
+    # read-only cache user: traffic/storage stats are readable, and they can
+    # create a read-only cache key but not one granting write access.
+    stats = api("GET", "caches/main/stats", token=bob)
+    assert "total_packages" in stats, f"stats missing fields: {stats}"
+    api("POST", "user/keys", token=bob, body={
+        "name": "bob-main-ro", "cache": "main", "permissions": ["viewCache", "readStore"],
+    })
+    api("POST", "user/keys", token=bob, expect_error=True, body={
+        "name": "bob-main-rw", "cache": "main", "permissions": ["writeStore"],
+    })
+
 with subtest("non-members cannot see private caches"):
     # charlie belongs to no organization that subscribes to the caches, so the
     # broadened read access must not leak them - neither listed nor viewable.
@@ -103,6 +116,7 @@ with subtest("non-members cannot see private caches"):
     charlie = login("charlie", "SecureAuth456$")
     assert "main" not in names(api("GET", "caches", token=charlie)), "private cache leaked in list"
     api("GET", "caches/main", token=charlie, expect_error=True)
+    api("GET", "caches/main/stats", token=charlie, expect_error=True)
 
 with subtest("managed entities are read-only"):
     api("POST", "auth/basic/register", expect_error=True, body={
